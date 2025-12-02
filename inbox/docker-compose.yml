@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  # PostgreSQL for core-service
+  postgres-core:
+    image: postgres:16-alpine
+    container_name: postgres-core
+    environment:
+      POSTGRES_DB: coredb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "6542:5432"
+    volumes:
+      - postgres-core-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - inbox-network
+
+  # PostgreSQL for transfer-service
+  postgres-transfer:
+    image: postgres:16-alpine
+    container_name: postgres-transfer
+    environment:
+      POSTGRES_DB: transferdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "6543:5432"
+    volumes:
+      - postgres-transfer-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - inbox-network
+
+  # RabbitMQ
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: rabbitmq-inbox
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "5673:5672"   # AMQP port (default 5672 yerine 5673)
+      - "15673:15672" # Management UI port (default 15672 yerine 15673)
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - inbox-network
+
+volumes:
+  postgres-core-data:
+  postgres-transfer-data:
+  rabbitmq-data:
+
+networks:
+  inbox-network:
+    driver: bridge
+

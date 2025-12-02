@@ -1,0 +1,44 @@
+### Inbox Pattern - HTTP Requests
+### Example requests for Core Service (Port 8081) and Transfer Service (Port 8082)
+
+### ============================================
+### CORE SERVICE - Send Transfer Order
+### ============================================
+
+### 1. Simple Transfer Order
+POST http://localhost:8081/api/core/send?from=TR1234567890&to=TR9876543210&amount=100.50
+
+### 2. Large Amount Transfer
+POST http://localhost:8081/api/core/send?from=TR1111111111&to=TR2222222222&amount=5000.00
+
+### 3. Small Amount Transfer
+POST http://localhost:8081/api/core/send?from=TR3333333333&to=TR4444444444&amount=10.25
+
+### 4. Decimal Amount Transfer
+POST http://localhost:8081/api/core/send?from=TR5555555555&to=TR6666666666&amount=99.99
+
+### ============================================
+### TRANSFER SERVICE - Health Check (if endpoint exists)
+### ============================================
+
+### 5. Transfer Service Health Check
+GET http://localhost:8082/actuator/health
+
+### ============================================
+### NOTES
+### ============================================
+### 
+### Core Service: http://localhost:8081
+### Transfer Service: http://localhost:8082
+### RabbitMQ Management: http://localhost:15673
+### 
+### After sending a transfer order:
+### 1. Core Service sends message to RabbitMQ
+### 2. Transfer Service receives message and saves it to inbox_events table
+### 3. InboxProcessor scheduler processes the message
+### 4. Account balance is updated in accounts table
+###
+### Example account numbers for testing:
+### - TR1234567890 (Sender)
+### - TR9876543210 (Receiver)
+### - TR1111111111, TR2222222222, etc.
