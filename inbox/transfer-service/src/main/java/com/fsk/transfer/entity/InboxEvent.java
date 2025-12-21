@@ -11,24 +11,24 @@ public class InboxEvent {
 
     @Id
     @Column(name = "message_id")
-    private String messageId; // UUID (RabbitMQ'dan gelen eşsiz ID - Primary Key)
+    private String messageId; // UUID (Unique ID from RabbitMQ - Primary Key)
 
-    @Column(columnDefinition = "TEXT") // JSON verisi uzun olabilir
+    @Column(columnDefinition = "TEXT") // JSON data can be long
     private String payload;
 
-    // Mesajın durumu: PENDING (Bekliyor), PROCESSED (İşlendi)
+    // Message status: PENDING (Pending), PROCESSED (Processed)
     @Column(nullable = false)
     private String status;
 
     @Column(name = "received_at")
-    private LocalDateTime receivedAt; // Ne zaman geldi?
+    private LocalDateTime receivedAt; // When it was received?
 
     @Version
     @Column(name = "version")
-    private Integer version = 0; // Optimistic Locking için
+    private Integer version = 0; // For Optimistic Locking
 
     @Column(name = "created_at")
-    private LocalDateTime createdAt; // Oluşturulma zamanı
+    private LocalDateTime createdAt; // Creation time
 
 }
 

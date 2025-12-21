@@ -6,6 +6,7 @@ import com.fsk.transfer.entity.InboxStatus;
 import com.fsk.transfer.repository.InboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -24,69 +24,53 @@ public class TransferMessageListener {
     private final InboxEventRepository inboxRepository;
 
     /**
-     * RabbitMQ'dan gelen mesajları dinler ve inbox tablosuna kaydeder
-     * Concurrency: 5-10 thread aynı anda kuyruğu tüketebilir
-     * 
-     * @param payload Mesaj içeriği (JSON string)
-     * @param messageId RabbitMQ'dan gelen eşsiz mesaj ID'si (header'dan alınır)
+     * Inbox Pattern – Idempotent Consumer
+     *
+     * Kurallar:
+     * 1. messageId ZORUNLUDUR
+     * 2. Aynı messageId ikinci kez işlenmez
+     * 3. DB transaction + Rabbit ACK birlikte çalışır
      */
     @RabbitListener(
-        queues = RabbitMQConfig.QUEUE_NAME,
-        concurrency = "5-10"
+            queues = RabbitMQConfig.QUEUE_NAME,
+            concurrency = "5-10"
     )
-    @Transactional // KRİTİK NOKTA: Veritabanı Transaction Başlangıcı
+    @Transactional
     public void onMessage(String payload, @Header(value = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
-        
-        // Eğer messageId yoksa (null ise), payload'dan TransferOrderEvent'i parse edip transferId'yi al
-        if (messageId == null || messageId.isEmpty()) {
-            try {
-                // Payload'dan transferId'yi çıkar (basit JSON parse)
-                if (payload != null && payload.contains("\"transferId\"")) {
-                    int start = payload.indexOf("\"transferId\"") + 13;
-                    int end = payload.indexOf("\"", start);
-                    if (end > start) {
-                        messageId = payload.substring(start, end);
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("MessageId Not Found", e);
-            }
-            
-            // Hala messageId yoksa UUID oluştur
-            if (messageId == null || messageId.isEmpty()) {
-                messageId = UUID.randomUUID().toString();
-                log.warn("MessageId Not Found, New UUID Created: {}", messageId);
-            }
+
+        // messageId is mandatory for Inbox Pattern
+        if (messageId == null || messageId.isBlank()) {
+            log.error("Message rejected: messageId is mandatory for Inbox Pattern");
+            throw new AmqpRejectAndDontRequeueException(
+                    "Missing messageId – Inbox Pattern requires stable id"
+            );
         }
 
         try {
-            // 1. Persistence: Mesajı diske (DB) yaz
-            InboxEvent inbox = new InboxEvent();
-            inbox.setMessageId(messageId);
-            inbox.setPayload(payload);
-            inbox.setStatus(InboxStatus.PENDING.name());
-            inbox.setReceivedAt(LocalDateTime.now());
-            inbox.setCreatedAt(LocalDateTime.now());
+            // Create Inbox record
+            InboxEvent inboxEvent = new InboxEvent();
+            inboxEvent.setMessageId(messageId);
+            inboxEvent.setPayload(payload);
+            inboxEvent.setStatus(InboxStatus.PENDING.name());
+            inboxEvent.setReceivedAt(LocalDateTime.now());
+            inboxEvent.setCreatedAt(LocalDateTime.now());
 
-            inboxRepository.save(inbox);
+            inboxRepository.save(inboxEvent);
 
-            // Eğer aynı messageId varsa, DB "DataIntegrityViolationException" fırlatır.
-            // Bu sayede Idempotency teknik olarak garanti edilir.
-
-            log.info("Mesaj inbox'a kaydedildi. MessageId: {}", messageId);
+            // If we get here:
+            // - messageId unique
+            // - transaction successful
+            // - ACK automatically sent
+            log.info("Inbox event stored successfully. messageId={}", messageId);
 
         } catch (DataIntegrityViolationException e) {
-            // Duplicate mesaj yakalandı
-            log.warn("Duplicate message detected: {}. Message ignored.", messageId);
-            // Exception yutulur, böylece metod başarıyla biter.
-            // Spring otomatik olarak RabbitMQ'ya ACK gönderir.
-        } catch (Exception e) {
-            log.error("Mesaj kaydedilirken hata oluştu. MessageId: {}", messageId, e);
-            // Hata durumunda exception fırlatılır, RabbitMQ mesajı tekrar gönderir
-            throw e;
+            // Duplicate message (same messageId)
+            log.warn("Duplicate message detected. messageId={} – ignored", messageId);
+
+            // Exception is not thrown, so:
+            // ✔ Transaction commit
+            // ✔ RabbitMQ ACK sent
         }
-
-    } // <--- Transaction Commit: Veri diske yazıldı -> RabbitMQ'ya ACK gitti.
-
+        // If there is another exception, Spring will rollback, and ACK will not be sent → retry
+    }
 }
-

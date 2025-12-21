@@ -8,6 +8,7 @@ import com.fsk.transfer.service.AccountService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -27,20 +28,18 @@ public class InboxProcessor {
     private long processorDelay;
 
     /**
-     * Her belirli aralıklarla çalışır ve PENDING durumundaki mesajları işler
-     * fixedDelay: Önceki işlem bitince X ms sonra tekrar çalışır
+     * Runs at fixed intervals and processes PENDING messages
+     * fixedDelay: After previous operation, run again after X ms
      */
     @Scheduled(fixedDelayString = "${inbox.processor.delay:1000}")
     public void processInboxEvents() {
 
-        // 1. Bekleyen (PENDING) mesajları çek
-        // FOR UPDATE SKIP LOCKED kullanarak birden fazla instance'ın aynı satırı işlemesini önler
-        List<InboxEvent> pendingEvents = inboxRepository.findPendingMessagesWithLock(
-            InboxStatus.PENDING.name()
-        );
+        // 1. Fetch pending (PENDING) messages
+        // Prevent multiple instances from processing the same row using FOR UPDATE SKIP LOCKED
+        List<InboxEvent> pendingEvents = inboxRepository.findPendingMessagesWithLock(InboxStatus.PENDING.name());
 
         if (!pendingEvents.isEmpty()) {
-            log.info("{} adet bekleyen işlem bulundu.", pendingEvents.size());
+            log.info("{} pending events found.", pendingEvents.size());
         }
 
         for (InboxEvent event : pendingEvents) {
@@ -49,11 +48,11 @@ public class InboxProcessor {
     }
 
     /**
-     * Tek bir inbox event'ini işler
+     * Process a single inbox event
      */
     private void processSingleEvent(InboxEvent inboxEvent) {
         try {
-            log.info("Event işleniyor ID: {}", inboxEvent.getMessageId());
+            log.info("Processing event ID: {}", inboxEvent.getMessageId());
 
             // 2. JSON Payload'ı DTO'ya çevir
             TransferOrderEvent transferOrder = objectMapper.readValue(
@@ -61,28 +60,24 @@ public class InboxProcessor {
                 TransferOrderEvent.class
             );
 
-            // 3. ASIL İŞİ YAP
-            accountService.executeTransfer(
-                transferOrder.getFromAccountNumber(),
-                transferOrder.getToAccountNumber(),
-                transferOrder.getAmount()
-            );
+            // 3. MAIN PROCESS
+            accountService.executeTransfer(transferOrder.getFromAccountNumber(), transferOrder.getToAccountNumber(), transferOrder.getAmount());
 
-            // 4. Durumu Güncelle (PROCESSED)
+            // 4. Update status (PROCESSED)
             inboxEvent.setStatus(InboxStatus.PROCESSED.name());
             inboxRepository.save(inboxEvent);
 
-            log.info("Event başarıyla işlendi ve kapatıldı. ID: {}", inboxEvent.getMessageId());
+            log.info("Event successfully processed and closed. ID: {}", inboxEvent.getMessageId());
 
         } catch (Exception e) {
-            log.error("Event işlenirken hata oluştu: {}", inboxEvent.getMessageId(), e);
+            log.error("Error processing event: {}", inboxEvent.getMessageId(), e);
             
-            // Hata durumunda status'ü FAILED yap
+            // In case of error, set status to FAILED
             inboxEvent.setStatus(InboxStatus.FAILED.name());
             inboxRepository.save(inboxEvent);
             
-            // Burada basitçe logluyoruz ama normalde "RETRY_COUNT" artırılır 
-            // veya DLQ (Dead Letter Queue) gönderilir.
+            // Here we simply log, but in normal cases "RETRY_COUNT" is increased 
+            // or DLQ (Dead Letter Queue) is sent.
         }
     }
 

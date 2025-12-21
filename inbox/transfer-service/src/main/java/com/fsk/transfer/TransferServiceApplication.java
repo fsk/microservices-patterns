@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
-@EnableScheduling // Scheduler'ın çalışması için gerekli
+@EnableScheduling
 public class TransferServiceApplication {
 
     public static void main(String[] args) {

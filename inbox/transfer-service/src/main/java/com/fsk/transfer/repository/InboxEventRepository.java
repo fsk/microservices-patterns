@@ -9,12 +9,12 @@ import java.util.List;
 
 public interface InboxEventRepository extends JpaRepository<InboxEvent, String> {
 
-    // Scheduler'ın "PENDING" (Bekleyen) mesajları bulması için gerekli metod
-    // SQL Karşılığı: SELECT * FROM inbox_events WHERE status = ?
+    // Scheduler's "PENDING" (Pending) messages finding required method
+    // SQL Equivalent: SELECT * FROM inbox_events WHERE status = ?
     List<InboxEvent> findByStatus(String status);
 
-    // FOR UPDATE SKIP LOCKED ile işlenmemiş mesajları kilitleyerek çekme
-    // Bu sayede birden fazla instance aynı satırı işlemez
+    // Fetch pending (PENDING) messages using FOR UPDATE SKIP LOCKED
+    // Prevent multiple instances from processing the same row using FOR UPDATE SKIP LOCKED
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM InboxEvent e WHERE e.status = :status ORDER BY e.receivedAt ASC")
     List<InboxEvent> findPendingMessagesWithLock(String status);
